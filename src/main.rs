@@ -204,6 +204,26 @@ impl DesktopEntry {
             Err(e) => return Err(format!("Write error: {e}")),
         };
 
+        // GH #16: a launcher in the user's own applications folder can be a
+        // symlink to a file the user can't write, such as a system launcher.
+        // Writing through the link then fails, and no shadow copy can help
+        // because the link already is the local file. Fall back to the old
+        // behaviour: a plain local copy written over the link, which then
+        // shadows its target.
+        let local_dir = home.join(".local/share/applications");
+        if self.path.parent() == Some(local_dir.as_path())
+            && fs::symlink_metadata(&self.path)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+        {
+            write_atomic_replacing_link(&self.path, &new_content).map_err(|e| {
+                format!("Write error: {denied}; local copy over the link also failed: {e}")
+            })?;
+            self.modified = false;
+            self.status = Some("✔ Saved a local copy over the link".to_string());
+            return Ok(SaveLocation::LocalCopy(self.path.clone()));
+        }
+
         // A root-owned /usr/share/applications entry can't be written, but a
         // file of the same name in ~/.local/share/applications shadows it.
         let local = local_application_path(home, &self.path)
@@ -289,7 +309,38 @@ fn local_application_path(home: &Path, path: &Path) -> Option<PathBuf> {
 /// The original's permissions are copied to the temporary file: Chrome's PWA
 /// launchers are executable, and `fs::write` on a new file would drop that.
 fn write_atomic(path: &Path, content: &str) -> io::Result<()> {
+    write_atomic_with_symlinks(path, content, true)
+}
+
+/// `write_atomic` without the symlink resolution: when `path` is a
+/// symlink the rename replaces the link itself with the written file,
+/// which is the pre-#14 behaviour `save_to_home` falls back to when the
+/// link's target can't be written.
+fn write_atomic_replacing_link(path: &Path, content: &str) -> io::Result<()> {
+    write_atomic_with_symlinks(path, content, false)
+}
+
+fn write_atomic_with_symlinks(path: &Path, content: &str, follow_symlinks: bool) -> io::Result<()> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
+    // GH #14: many setups keep launchers as symlinks into a dotfiles repo
+    // (GNU stow and friends). rename() over the link would replace the link
+    // with a plain file, so the edit would never reach the real file and the
+    // dotfiles copy would quietly drift. Resolve the link and write
+    // atomically next to the real file instead; the link itself is kept. A
+    // dangling link fails here with its target's path in the message, and a
+    // read-only target surfaces the usual PermissionDenied handling.
+    let resolved;
+    let path: &Path = if follow_symlinks {
+        match fs::symlink_metadata(path) {
+            Ok(m) if m.file_type().is_symlink() => {
+                resolved = fs::canonicalize(path)?;
+                resolved.as_path()
+            }
+            _ => path,
+        }
+    } else {
+        path
+    };
     let dir = path.parent().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "path has no parent directory")
     })?;
@@ -2057,5 +2108,100 @@ mod tests {
         assert!(out.contains("Icon=action"), "other sections are left alone: {out}");
         assert!(!out.contains("old"), "{out}");
         let _ = fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
+    fn saving_through_a_symlink_writes_the_target_and_keeps_the_link() {
+        // GH #14: launchers are often symlinks into a dotfiles repo (GNU
+        // stow and friends). The edit must reach the real file, and the link
+        // must survive it instead of being replaced by a plain copy.
+        let dir = std::env::temp_dir().join(format!("dim-link-{}", std::process::id()));
+        let (dotfiles, apps) = (dir.join("dotfiles"), dir.join("apps"));
+        fs::create_dir_all(&dotfiles).unwrap();
+        fs::create_dir_all(&apps).unwrap();
+        let target = dotfiles.join("app.desktop");
+        fs::write(&target, "[Desktop Entry]\nName=App\nIcon=old\n").unwrap();
+        let link = apps.join("app.desktop");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let mut e = DesktopEntry::load(link.clone()).unwrap();
+        e.icon_value = "new".into();
+        e.save().unwrap();
+
+        assert!(
+            fs::symlink_metadata(&link).unwrap().file_type().is_symlink(),
+            "the launcher must still be a symlink after saving"
+        );
+        let out = fs::read_to_string(&target).unwrap();
+        assert!(out.contains("Icon=new"), "the edit reached the real file: {out}");
+        assert!(!out.contains("Icon=old"), "{out}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saving_a_local_symlink_to_an_unwritable_target_writes_a_local_copy() {
+        // GH #16: a launcher in the user's own applications folder can be a
+        // symlink to a file the user can't write, such as a system
+        // launcher. Writing through the link then fails, and no shadow copy
+        // can be created because the link already is the local file: the
+        // save must fall back to a plain local copy written over the link.
+        let dir = std::env::temp_dir().join(format!("dim-readonly-link-{}", std::process::id()));
+        let home = dir.join("home");
+        let system = dir.join("system");
+        let apps = home.join(".local/share/applications");
+        fs::create_dir_all(&apps).unwrap();
+        fs::create_dir_all(&system).unwrap();
+        let target = system.join("app.desktop");
+        fs::write(&target, "[Desktop Entry]\nName=App\nIcon=old\n").unwrap();
+        let link = apps.join("app.desktop");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let mut e = DesktopEntry::load(link.clone()).unwrap();
+        e.icon_value = "new".into();
+        // A read-only file in a read-only folder, like a root-owned system
+        // launcher.
+        let perms = fs::metadata(&system).unwrap().permissions();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o444)).unwrap();
+        fs::set_permissions(&system, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = e.save_to_home(&home);
+        fs::set_permissions(&system, perms).unwrap();
+
+        assert_eq!(result.unwrap(), SaveLocation::LocalCopy(link.clone()));
+        assert_eq!(e.path, link);
+        assert!(
+            !fs::symlink_metadata(&link).unwrap().file_type().is_symlink(),
+            "the link must be replaced by a plain local copy"
+        );
+        let out = fs::read_to_string(&link).unwrap();
+        assert!(out.contains("Icon=new"), "the edit reached the local copy: {out}");
+        assert!(
+            fs::read_to_string(&target).unwrap().contains("Icon=old"),
+            "the unwritable target must be untouched"
+        );
+        assert!(
+            e.status.as_deref().unwrap().contains("local copy"),
+            "the status line must say so: {:?}",
+            e.status
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_atomic_through_a_symlink_keeps_the_targets_permissions() {
+        let dir = std::env::temp_dir().join(format!("dim-link-perm-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("real.desktop");
+        fs::write(&target, "Icon=old\n").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
+        let link = dir.join("link.desktop");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        write_atomic(&link, "Icon=new\n").unwrap();
+
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        let out = fs::read_to_string(&target).unwrap();
+        assert!(out.contains("Icon=new"), "{out}");
+        assert_eq!(fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o755);
+        let _ = fs::remove_dir_all(&dir);
     }
 }
