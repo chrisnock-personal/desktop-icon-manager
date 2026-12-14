@@ -290,6 +290,21 @@ fn local_application_path(home: &Path, path: &Path) -> Option<PathBuf> {
 /// launchers are executable, and `fs::write` on a new file would drop that.
 fn write_atomic(path: &Path, content: &str) -> io::Result<()> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
+    // GH #14: many setups keep launchers as symlinks into a dotfiles repo
+    // (GNU stow and friends). rename() over the link would replace the link
+    // with a plain file, so the edit would never reach the real file and the
+    // dotfiles copy would quietly drift. Resolve the link and write
+    // atomically next to the real file instead; the link itself is kept. A
+    // dangling link fails here with its target's path in the message, and a
+    // read-only target surfaces the usual PermissionDenied handling.
+    let resolved;
+    let path: &Path = match fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_symlink() => {
+            resolved = fs::canonicalize(path)?;
+            resolved.as_path()
+        }
+        _ => path,
+    };
     let dir = path.parent().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "path has no parent directory")
     })?;
@@ -2057,5 +2072,52 @@ mod tests {
         assert!(out.contains("Icon=action"), "other sections are left alone: {out}");
         assert!(!out.contains("old"), "{out}");
         let _ = fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
+    fn saving_through_a_symlink_writes_the_target_and_keeps_the_link() {
+        // GH #14: launchers are often symlinks into a dotfiles repo (GNU
+        // stow and friends). The edit must reach the real file, and the link
+        // must survive it instead of being replaced by a plain copy.
+        let dir = std::env::temp_dir().join(format!("dim-link-{}", std::process::id()));
+        let (dotfiles, apps) = (dir.join("dotfiles"), dir.join("apps"));
+        fs::create_dir_all(&dotfiles).unwrap();
+        fs::create_dir_all(&apps).unwrap();
+        let target = dotfiles.join("app.desktop");
+        fs::write(&target, "[Desktop Entry]\nName=App\nIcon=old\n").unwrap();
+        let link = apps.join("app.desktop");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let mut e = DesktopEntry::load(link.clone()).unwrap();
+        e.icon_value = "new".into();
+        e.save().unwrap();
+
+        assert!(
+            fs::symlink_metadata(&link).unwrap().file_type().is_symlink(),
+            "the launcher must still be a symlink after saving"
+        );
+        let out = fs::read_to_string(&target).unwrap();
+        assert!(out.contains("Icon=new"), "the edit reached the real file: {out}");
+        assert!(!out.contains("Icon=old"), "{out}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_atomic_through_a_symlink_keeps_the_targets_permissions() {
+        let dir = std::env::temp_dir().join(format!("dim-link-perm-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("real.desktop");
+        fs::write(&target, "Icon=old\n").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
+        let link = dir.join("link.desktop");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        write_atomic(&link, "Icon=new\n").unwrap();
+
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        let out = fs::read_to_string(&target).unwrap();
+        assert!(out.contains("Icon=new"), "{out}");
+        assert_eq!(fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o755);
+        let _ = fs::remove_dir_all(&dir);
     }
 }
