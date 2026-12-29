@@ -51,6 +51,14 @@ pub fn theme_name_for(entry: &Path) -> String {
     if name.is_empty() { "icon".into() } else { name.into() }
 }
 
+/// Whether any file an import of `name` would write is already on disk. A
+/// broken symlink counts: writing to it would create its target.
+pub fn present_on_disk(targets: &Targets, name: &str) -> bool {
+    installed_files(targets, name)
+        .iter()
+        .any(|p| fs::symlink_metadata(p).is_ok())
+}
+
 /// Every path an import of `name` writes, in the user's icon folders as well
 /// as the theme. Used both to clean up before reinstalling and to spot names
 /// that are already in use -including icons another app installed locally.
@@ -129,6 +137,11 @@ pub fn install_icon(
         .zip(dest.canonicalize().ok())
         .is_some_and(|(s, d)| s == d);
     if !same_file {
+        // A link here would send the write wherever it points, even to a
+        // file that does not exist yet, so replace the link with the copy.
+        if fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()) {
+            fs::remove_file(&dest).map_err(|e| format!("Could not replace {}: {e}", dest.display()))?;
+        }
         fs::write(&dest, &bytes).map_err(|e| format!("Copy failed: {e}"))?;
     }
 
@@ -236,7 +249,7 @@ mod tests {
 
     /// Names in use from the user's folders, as the app checks them.
     fn local_taken(targets: &Targets) -> impl Fn(&str) -> bool + '_ {
-        |name| installed_files(targets, name).iter().any(|p| p.exists())
+        |name| present_on_disk(targets, name)
     }
 
     const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"#;
@@ -399,5 +412,26 @@ mod tests {
         write_png(&src, 16, 16, ImageFormat::Png);
         install_icon(&src, &t.0.join("a.desktop"), &targets, |_| false).unwrap();
         assert!(fs::metadata(&src).unwrap().len() > 0);
+    }
+
+    #[test]
+    fn a_broken_link_in_the_icons_folder_is_taken_and_never_written_through() {
+        let t = Tmp::new("broken-link");
+        let targets = t.targets();
+        fs::create_dir_all(&targets.icons_dir).unwrap();
+        let elsewhere = t.0.join("elsewhere.png");
+        std::os::unix::fs::symlink(&elsewhere, targets.icons_dir.join("notes.png")).unwrap();
+
+        let src = t.0.join("icon.png");
+        write_png(&src, 32, 32, ImageFormat::Png);
+        // Another name is chosen while the link sits there.
+        let name = install_icon(&src, &t.0.join("notes.desktop"), &targets, local_taken(&targets)).unwrap();
+        assert_eq!(name, "notes-custom");
+        assert!(!elsewhere.exists());
+
+        // Re-using the entry's own name replaces the link rather than following it.
+        install_icon(&src, &t.0.join("notes.desktop"), &targets, |_| false).unwrap();
+        assert!(!elsewhere.exists(), "the broken link's target must not be created");
+        assert!(fs::symlink_metadata(targets.icons_dir.join("notes.png")).unwrap().file_type().is_file());
     }
 }

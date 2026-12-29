@@ -658,8 +658,7 @@ impl IconManagerApp {
             if own_name == Some(name) {
                 return false;
             }
-            let files = install::installed_files(&targets, name);
-            files.iter().any(|p| p.exists())
+            install::present_on_disk(&targets, name)
                 || icons::resolve_icon_path(name, &self.icon_index)
                     .is_some_and(|p| !ours(&p))
         };
