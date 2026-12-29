@@ -137,9 +137,12 @@ pub fn install_icon(
         .zip(dest.canonicalize().ok())
         .is_some_and(|(s, d)| s == d);
     if !same_file {
-        // A link here would send the write wherever it points, even to a
-        // file that does not exist yet, so replace the link with the copy.
-        if fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()) {
+        // A dangling link would send the write to a file that does not exist
+        // yet, so replace it with the copy. A valid link is kept, and the
+        // write goes through it to the file it points at.
+        let dangling = fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink())
+            && fs::metadata(&dest).is_err();
+        if dangling {
             fs::remove_file(&dest).map_err(|e| format!("Could not replace {}: {e}", dest.display()))?;
         }
         fs::write(&dest, &bytes).map_err(|e| format!("Copy failed: {e}"))?;
@@ -433,5 +436,24 @@ mod tests {
         install_icon(&src, &t.0.join("notes.desktop"), &targets, |_| false).unwrap();
         assert!(!elsewhere.exists(), "the broken link's target must not be created");
         assert!(fs::symlink_metadata(targets.icons_dir.join("notes.png")).unwrap().file_type().is_file());
+    }
+
+    #[test]
+    fn a_valid_link_in_the_icons_folder_is_kept_and_written_through() {
+        let t = Tmp::new("valid-link");
+        let targets = t.targets();
+        fs::create_dir_all(&targets.icons_dir).unwrap();
+        let real = t.0.join("real-notes.png");
+        write_png(&real, 16, 16, ImageFormat::Png);
+        let before = fs::read(&real).unwrap();
+        let link = targets.icons_dir.join("notes.png");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let src = t.0.join("icon.png");
+        write_png(&src, 32, 32, ImageFormat::Png);
+        install_icon(&src, &t.0.join("notes.desktop"), &targets, |_| false).unwrap();
+
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the valid link must stay");
+        assert_ne!(fs::read(&real).unwrap(), before, "the write must go through the link");
     }
 }
