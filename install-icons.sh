@@ -68,10 +68,12 @@ fi
 # Create .desktop launcher
 echo "➤  Creating launcher…"
 mkdir -p "$DESKTOP_DIR"
-# Exec= takes a quoted path. Inside the quotes, escape the characters the
-# spec reserves (\ " ` $) and double % so a home folder with spaces or
-# special characters still launches.
-EXEC_PATH="$(printf '%s' "$INSTALL_DIR/desktop-icon-manager" | sed -e 's/[\\"`$]/\\&/g' -e 's/%/%%/g')"
+# Exec= takes a quoted path, and the desktop entry file has its own escape
+# rules on top of that. Step 1 puts a backslash before the characters the
+# quoting rules reserve (\ " ` $). Step 2 doubles every backslash, because the
+# file's string rules read \\ as one backslash (so a literal $ is written \\$).
+# Then % is doubled. A home folder with spaces or special characters still launches.
+EXEC_PATH="$(printf '%s' "$INSTALL_DIR/desktop-icon-manager" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')"
 cat > "$DESKTOP_DIR/$ICON_NAME.desktop" << EOF
 [Desktop Entry]
 Name=Desktop Icon Manager
