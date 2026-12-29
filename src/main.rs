@@ -901,6 +901,13 @@ fn paint_shadow(ui: &egui::Ui, p: &Palette, rect: Rect, rounding: f32, lift: f32
 
 impl eframe::App for IconManagerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.show(ctx);
+    }
+}
+
+impl IconManagerApp {
+    /// Draws one frame. Split from `update` so UI tests can run it without an eframe frame.
+    fn show(&mut self, ctx: &egui::Context) {
         self.poll_picker();
         self.tick_preview(ctx);
         self.handle_shortcuts(ctx);
@@ -1872,6 +1879,9 @@ fn load_app_icon() -> egui::IconData {
         height: icon_data::ICON_HEIGHT,
     }
 }
+
+#[cfg(test)]
+mod ui_tests;
 
 #[cfg(test)]
 mod tests {
