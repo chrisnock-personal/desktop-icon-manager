@@ -1114,7 +1114,7 @@ impl IconManagerApp {
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         ui.add(
                             egui::Label::new(text(&self.global_status, 12.0, p.text_muted))
-                                .truncate(true),
+                                .truncate(),
                         );
                     });
                 });
@@ -1189,7 +1189,7 @@ impl IconManagerApp {
                             .join("  ·  ");
                         ui.add(
                             egui::Label::new(text(format!("Scanning  {dirs_str}"), 11.0, p.text_faint))
-                                .truncate(true),
+                                .truncate(),
                         );
                     });
                 });
@@ -1244,7 +1244,7 @@ impl IconManagerApp {
         }
 
         ScrollArea::vertical()
-            .id_source("entry_list")
+            .id_salt("entry_list")
             .auto_shrink([false; 2])
             .show(ui, |ui| {
                 ui.add_space(2.0);
@@ -1517,7 +1517,7 @@ impl IconManagerApp {
             )
             .show_inside(ui, |ui| {
                 ScrollArea::vertical()
-                    .id_source("detail_scroll")
+                    .id_salt("detail_scroll")
                     .auto_shrink([false; 2])
                     .show(ui, |ui| {
                         self.draw_detail_body(ui, ctx, sel);
@@ -1576,8 +1576,8 @@ impl IconManagerApp {
                     );
                     paint_icon(ui, &p, well.shrink(16.0), tex.as_ref(), &name);
                     ui.add_space(10.0);
-                    ui.add(egui::Label::new(bold_text(&name, 18.0, p.text)).wrap(true));
-                    ui.add(egui::Label::new(text(&file_name, 11.5, p.text_muted)).truncate(true));
+                    ui.add(egui::Label::new(bold_text(&name, 18.0, p.text)).wrap());
+                    ui.add(egui::Label::new(text(&file_name, 11.5, p.text_muted)).truncate());
                     ui.add_space(4.0);
                     let tags = format!(
                         "{}{}",
@@ -1638,7 +1638,7 @@ impl IconManagerApp {
                 11.5,
                 p.text_faint,
             ))
-            .wrap(true),
+            .wrap(),
         );
 
         if choose.clicked() {
@@ -1673,7 +1673,7 @@ impl IconManagerApp {
                         egui::Label::new(
                             RichText::new(chrome_id).monospace().size(12.0).color(p.text),
                         )
-                        .wrap(true),
+                        .wrap(),
                     );
                     ui.add_space(8.0);
 
@@ -1726,7 +1726,7 @@ impl IconManagerApp {
                             11.5,
                             p.text_faint,
                         ))
-                        .wrap(true),
+                        .wrap(),
                     );
                 });
         }
@@ -1738,7 +1738,7 @@ impl IconManagerApp {
         let path = self.entries[sel].path.display().to_string();
         ui.add(
             egui::Label::new(RichText::new(path).monospace().size(11.5).color(p.text_muted))
-                .wrap(true),
+                .wrap(),
         );
         ui.add_space(8.0);
     }
