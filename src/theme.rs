@@ -1,8 +1,9 @@
 //! Colour palette, fonts and egui visuals for the light and dark themes.
 
 use eframe::egui;
-use egui::{Color32, FontData, FontDefinitions, FontFamily, Rounding, Stroke};
+use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke};
 use std::fs;
+use std::sync::Arc;
 
 /// Every colour the UI paints with. Drawing code reads colours from here
 /// rather than hard-coding them, so both themes stay consistent.
@@ -166,12 +167,12 @@ pub fn install_fonts(ctx: &egui::Context) {
 
     let mut proportional = fallbacks.clone();
     if let Some(data) = first(REGULAR) {
-        fonts.font_data.insert("ui-regular".into(), FontData::from_owned(data));
+        fonts.font_data.insert("ui-regular".into(), Arc::new(FontData::from_owned(data)));
         proportional.insert(0, "ui-regular".into());
     }
     let mut bold_family = proportional.clone();
     if let Some(data) = first(BOLD) {
-        fonts.font_data.insert("ui-bold".into(), FontData::from_owned(data));
+        fonts.font_data.insert("ui-bold".into(), Arc::new(FontData::from_owned(data)));
         bold_family.insert(0, "ui-bold".into());
     }
 
@@ -182,8 +183,8 @@ pub fn install_fonts(ctx: &egui::Context) {
 
 /// Detect whether the desktop prefers a dark theme.
 pub fn system_prefers_dark(cc: &eframe::CreationContext<'_>) -> bool {
-    if let Some(theme) = cc.integration_info.system_theme {
-        return theme == eframe::Theme::Dark;
+    if let Some(theme) = cc.egui_ctx.system_theme() {
+        return theme == egui::Theme::Dark;
     }
     // winit can't tell on most Linux desktops; ask GNOME's setting directly.
     std::process::Command::new("gsettings")
@@ -201,8 +202,8 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     v.panel_fill = p.bg;
     v.window_fill = p.surface;
     v.window_stroke = Stroke::new(1.0_f32, p.border);
-    v.window_rounding = Rounding::same(12.0);
-    v.menu_rounding = Rounding::same(8.0);
+    v.window_corner_radius = CornerRadius::from(12.0);
+    v.menu_corner_radius = CornerRadius::from(8.0);
     v.extreme_bg_color = p.surface_alt; // text edit background
     v.faint_bg_color = p.surface_alt;
     v.code_bg_color = p.surface_alt;
@@ -216,40 +217,40 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     };
     v.selection.stroke = Stroke::new(1.0_f32, p.accent);
     v.window_shadow = egui::epaint::Shadow {
-        offset: egui::vec2(0.0, 8.0),
-        blur: 24.0,
-        spread: 0.0,
+        offset: [0, 8],
+        blur: 24,
+        spread: 0,
         color: p.shadow,
     };
     v.popup_shadow = v.window_shadow;
 
-    let r = Rounding::same(8.0);
+    let r = CornerRadius::from(8.0);
     let w = &mut v.widgets;
 
     w.noninteractive.bg_fill = p.surface;
     w.noninteractive.weak_bg_fill = p.surface;
     w.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border); // separators
     w.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text);
-    w.noninteractive.rounding = r;
+    w.noninteractive.corner_radius = r;
 
     w.inactive.bg_fill = p.surface_alt;
     w.inactive.weak_bg_fill = p.surface_alt;
     w.inactive.bg_stroke = Stroke::new(1.0_f32, p.border);
     w.inactive.fg_stroke = Stroke::new(1.0_f32, p.text);
-    w.inactive.rounding = r;
+    w.inactive.corner_radius = r;
 
     w.hovered.bg_fill = p.surface_alt;
     w.hovered.weak_bg_fill = if p.dark { rgb(42, 45, 58) } else { rgb(232, 234, 242) };
     w.hovered.bg_stroke = Stroke::new(1.0_f32, p.border_strong);
     w.hovered.fg_stroke = Stroke::new(1.5_f32, p.text);
-    w.hovered.rounding = r;
+    w.hovered.corner_radius = r;
     w.hovered.expansion = 0.0;
 
     w.active.bg_fill = p.accent_soft;
     w.active.weak_bg_fill = p.accent_soft;
     w.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
     w.active.fg_stroke = Stroke::new(1.5_f32, p.text);
-    w.active.rounding = r;
+    w.active.corner_radius = r;
     w.active.expansion = 0.0;
 
     w.open = w.active;
