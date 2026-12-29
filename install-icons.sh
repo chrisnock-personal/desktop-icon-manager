@@ -68,11 +68,15 @@ fi
 # Create .desktop launcher
 echo "➤  Creating launcher…"
 mkdir -p "$DESKTOP_DIR"
+# Exec= takes a quoted path. Inside the quotes, escape the characters the
+# spec reserves (\ " ` $) and double % so a home folder with spaces or
+# special characters still launches.
+EXEC_PATH="$(printf '%s' "$INSTALL_DIR/desktop-icon-manager" | sed -e 's/[\\"`$]/\\&/g' -e 's/%/%%/g')"
 cat > "$DESKTOP_DIR/$ICON_NAME.desktop" << EOF
 [Desktop Entry]
 Name=Desktop Icon Manager
 Comment=Manage icons for Linux .desktop application entries
-Exec=$INSTALL_DIR/desktop-icon-manager
+Exec="$EXEC_PATH"
 Icon=$ICON_NAME
 Terminal=false
 Type=Application
