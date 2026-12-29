@@ -1,7 +1,7 @@
 use eframe::egui;
 use egui::text::LayoutJob;
 use egui::{
-    Align, Align2, Color32, CursorIcon, FontId, Pos2, Rect, RichText, Rounding, ScrollArea,
+    Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, RichText, ScrollArea,
     Sense, Stroke, Vec2,
 };
 use std::collections::{HashMap, VecDeque};
@@ -772,7 +772,7 @@ fn primary_button(p: &Palette, label: &str) -> egui::Button<'static> {
     egui::Button::new(bold_text(label, 13.0, p.on_accent))
         .fill(p.accent)
         .stroke(Stroke::NONE)
-        .rounding(Rounding::same(8.0))
+        .corner_radius(CornerRadius::from(8.0))
 }
 
 /// Outlined button for secondary actions.
@@ -780,7 +780,7 @@ fn secondary_button(p: &Palette, label: &str) -> egui::Button<'static> {
     egui::Button::new(text(label, 13.0, p.text))
         .fill(p.surface)
         .stroke(Stroke::new(1.0_f32, p.border_strong))
-        .rounding(Rounding::same(8.0))
+        .corner_radius(CornerRadius::from(8.0))
 }
 
 /// Square, borderless button holding a single glyph.
@@ -789,7 +789,7 @@ fn icon_button(ui: &mut egui::Ui, p: &Palette, glyph: &str, tip: &str) -> egui::
         egui::Button::new(text(glyph, 15.0, p.text_muted))
             .fill(p.surface_alt)
             .stroke(Stroke::NONE)
-            .rounding(Rounding::same(8.0))
+            .corner_radius(CornerRadius::from(8.0))
             .min_size(Vec2::splat(32.0)),
     )
     .on_hover_text(tip)
@@ -830,7 +830,7 @@ fn paint_pill(ui: &egui::Ui, pos: Pos2, label: &str, fg: Color32, bg: Color32) -
     let pad = egui::vec2(7.0, 2.5);
     let rect = Rect::from_min_size(pos, galley.size() + pad * 2.0);
     let painter = ui.painter();
-    painter.rect_filled(rect, Rounding::same(rect.height() / 2.0), bg);
+    painter.rect_filled(rect, CornerRadius::from(rect.height() / 2.0), bg);
     painter.galley(rect.min + pad, galley, fg);
     rect
 }
@@ -858,7 +858,7 @@ fn paint_icon(ui: &egui::Ui, p: &Palette, rect: Rect, icon: Option<&IconTexture>
         // the tile's colour, so they read like app icons in both themes.
         Some(icon) if icon.symbolic => {
             let (fg, bg) = p.tint_for(name);
-            painter.rect_filled(rect, Rounding::same(rect.width() * 0.24), bg);
+            painter.rect_filled(rect, CornerRadius::from(rect.width() * 0.24), bg);
             let inner = rect.shrink(rect.width() * 0.24);
             painter.image(icon.tex.id(), fit(&icon.tex, inner), uv, fg);
         }
@@ -867,7 +867,7 @@ fn paint_icon(ui: &egui::Ui, p: &Palette, rect: Rect, icon: Option<&IconTexture>
         }
         None => {
             let (fg, bg) = p.tint_for(name);
-            painter.rect_filled(rect, Rounding::same(rect.width() * 0.24), bg);
+            painter.rect_filled(rect, CornerRadius::from(rect.width() * 0.24), bg);
             let initial = name
                 .chars()
                 .find(|c| c.is_alphanumeric())
@@ -887,12 +887,12 @@ fn paint_icon(ui: &egui::Ui, p: &Palette, rect: Rect, icon: Option<&IconTexture>
 /// Drop shadow under a card.
 fn paint_shadow(ui: &egui::Ui, p: &Palette, rect: Rect, rounding: f32, lift: f32) {
     let shadow = egui::epaint::Shadow {
-        offset: egui::vec2(0.0, lift),
-        blur: lift * 3.0,
-        spread: 0.0,
+        offset: [0, lift.round() as i8],
+        blur: (lift * 3.0).round() as u8,
+        spread: 0,
         color: p.shadow,
     };
-    ui.painter().add(shadow.tessellate(rect, Rounding::same(rounding)));
+    ui.painter().add(shadow.as_shape(rect, CornerRadius::from(rounding)));
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -914,7 +914,7 @@ impl eframe::App for IconManagerApp {
                 .min_width(320.0)
                 .max_width(560.0)
                 .frame(
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(p.surface)
                         .stroke(Stroke::new(1.0_f32, p.border)),
                 )
@@ -925,13 +925,13 @@ impl eframe::App for IconManagerApp {
 
         egui::CentralPanel::default()
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(self.palette.bg)
                     .inner_margin(egui::Margin {
-                        left: 20.0,
-                        right: 12.0,
-                        top: 16.0,
-                        bottom: 0.0,
+                        left: 20,
+                        right: 12,
+                        top: 16,
+                        bottom: 0,
                     }),
             )
             .show(ctx, |ui| {
@@ -1004,9 +1004,9 @@ impl IconManagerApp {
         let p = self.palette;
         egui::TopBottomPanel::top("header")
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.surface)
-                    .inner_margin(egui::Margin::symmetric(20.0, 14.0)),
+                    .inner_margin(egui::Margin::symmetric(20, 14)),
             )
             .show(ctx, |ui| {
                 // Row 1: logo, title, view & theme controls
@@ -1055,11 +1055,11 @@ impl IconManagerApp {
 
                 // Row 2: search box and filter chips
                 ui.horizontal(|ui| {
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(p.surface_alt)
                         .stroke(Stroke::new(1.0_f32, p.border))
-                        .rounding(Rounding::same(10.0))
-                        .inner_margin(egui::Margin::symmetric(10.0, 3.0))
+                        .corner_radius(CornerRadius::from(10.0))
+                        .inner_margin(egui::Margin::symmetric(10, 3))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(text("🔍", 13.0, p.text_faint));
@@ -1104,7 +1104,7 @@ impl IconManagerApp {
                         let chip = egui::Button::new(label)
                             .fill(fill)
                             .stroke(Stroke::new(1.0_f32, stroke))
-                            .rounding(Rounding::same(15.0))
+                            .corner_radius(CornerRadius::from(15.0))
                             .min_size(Vec2::new(0.0, 30.0));
                         if ui.add(chip).on_hover_cursor(CursorIcon::PointingHand).clicked() {
                             self.filter_mode = mode;
@@ -1127,9 +1127,9 @@ impl IconManagerApp {
         let p = self.palette;
         egui::TopBottomPanel::bottom("statusbar")
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.surface)
-                    .inner_margin(egui::Margin::symmetric(20.0, 8.0)),
+                    .inner_margin(egui::Margin::symmetric(20, 8)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -1304,7 +1304,7 @@ impl IconManagerApp {
             (p.surface, Stroke::new(1.0_f32, p.border))
         };
         paint_shadow(ui, &p, rect, 12.0, if hovered || selected { 4.0 } else { 1.5 });
-        ui.painter().rect(rect, Rounding::same(12.0), fill, stroke);
+        ui.painter().rect(rect, CornerRadius::from(12.0), fill, stroke, egui::StrokeKind::Inside);
 
         let icon_rect = Rect::from_center_size(
             Pos2::new(rect.center().x, rect.top() + 22.0 + 30.0),
@@ -1356,7 +1356,7 @@ impl IconManagerApp {
         );
         paint_shadow(ui, &p, total, 12.0, 1.5);
         ui.painter()
-            .rect(total, Rounding::same(12.0), p.surface, Stroke::new(1.0_f32, p.border));
+            .rect(total, CornerRadius::from(12.0), p.surface, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
 
         ui.spacing_mut().item_spacing.y = 0.0;
         for (n, &idx) in filtered.iter().enumerate() {
@@ -1378,18 +1378,18 @@ impl IconManagerApp {
 
             // Round only the outer corners of the first and last rows.
             let r = 12.0;
-            let rounding = Rounding {
-                nw: if n == 0 { r } else { 0.0 },
-                ne: if n == 0 { r } else { 0.0 },
-                sw: if n + 1 == filtered.len() { r } else { 0.0 },
-                se: if n + 1 == filtered.len() { r } else { 0.0 },
+            let rounding = CornerRadius {
+                nw: if n == 0 { r as u8 } else { 0 },
+                ne: if n == 0 { r as u8 } else { 0 },
+                sw: if n + 1 == filtered.len() { r as u8 } else { 0 },
+                se: if n + 1 == filtered.len() { r as u8 } else { 0 },
             };
             let inner = rect.shrink(1.0);
             if selected {
                 ui.painter().rect_filled(inner, rounding, p.accent_soft);
                 ui.painter().rect_filled(
                     Rect::from_min_size(inner.min, Vec2::new(3.0, inner.height())),
-                    Rounding { nw: rounding.nw, sw: rounding.sw, ..Default::default() },
+                    CornerRadius { nw: rounding.nw, sw: rounding.sw, ..Default::default() },
                     p.accent,
                 );
             } else if hovered {
@@ -1464,9 +1464,9 @@ impl IconManagerApp {
         // Sticky footer with the status message and Save / Discard.
         egui::TopBottomPanel::bottom("detail_footer")
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.surface)
-                    .inner_margin(egui::Margin::symmetric(20.0, 14.0)),
+                    .inner_margin(egui::Margin::symmetric(20, 14)),
             )
             .show_inside(ui, |ui| {
                 if let Some(s) = self.entries[sel].status.clone() {
@@ -1477,10 +1477,10 @@ impl IconManagerApp {
                     } else {
                         (p.warning, p.warning_soft)
                     };
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(bg)
-                        .rounding(Rounding::same(8.0))
-                        .inner_margin(egui::Margin::symmetric(10.0, 7.0))
+                        .corner_radius(CornerRadius::from(8.0))
+                        .inner_margin(egui::Margin::symmetric(10, 7))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(text(s, 12.5, fg));
@@ -1511,9 +1511,9 @@ impl IconManagerApp {
 
         egui::CentralPanel::default()
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(p.surface)
-                    .inner_margin(egui::Margin { left: 20.0, right: 20.0, top: 16.0, bottom: 8.0 }),
+                    .inner_margin(egui::Margin { left: 20, right: 20, top: 16, bottom: 8 }),
             )
             .show_inside(ui, |ui| {
                 ScrollArea::vertical()
@@ -1559,19 +1559,20 @@ impl IconManagerApp {
         let is_pwa = e.is_chrome_pwa;
         let is_user = e.path.starts_with(dirs_next());
 
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(p.surface_alt)
-            .rounding(Rounding::same(14.0))
-            .inner_margin(egui::Margin::symmetric(16.0, 20.0))
+            .corner_radius(CornerRadius::from(14.0))
+            .inner_margin(egui::Margin::symmetric(16, 20))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
                     let (well, _) = ui.allocate_exact_size(Vec2::splat(112.0), Sense::hover());
                     ui.painter().rect(
                         well,
-                        Rounding::same(24.0),
+                        CornerRadius::from(24.0),
                         p.surface,
                         Stroke::new(1.0_f32, p.border),
+                        egui::StrokeKind::Inside,
                     );
                     paint_icon(ui, &p, well.shrink(16.0), tex.as_ref(), &name);
                     ui.add_space(10.0);
@@ -1656,11 +1657,11 @@ impl IconManagerApp {
             ui.add_space(18.0);
             section_label(ui, &p, "Chrome web app");
             ui.add_space(2.0);
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(p.surface_alt)
                 .stroke(Stroke::new(1.0_f32, p.border))
-                .rounding(Rounding::same(10.0))
-                .inner_margin(egui::Margin::same(14.0))
+                .corner_radius(CornerRadius::from(10.0))
+                .inner_margin(egui::Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(text("App ID", 11.5, p.text_muted));
@@ -1816,10 +1817,10 @@ impl IconManagerApp {
 
 /// A row of mutually exclusive pill buttons inside a rounded track.
 fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, p: &Palette, value: &mut T, options: &[(T, &str)]) {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(p.surface_alt)
-        .rounding(Rounding::same(9.0))
-        .inner_margin(egui::Margin::same(3.0))
+        .corner_radius(CornerRadius::from(9.0))
+        .inner_margin(egui::Margin::same(3))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.horizontal(|ui| {
@@ -1832,7 +1833,7 @@ fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, p: &Palette, value: &mut T,
                     })
                     .fill(if on { p.surface } else { Color32::TRANSPARENT })
                     .stroke(if on { Stroke::new(1.0_f32, p.border) } else { Stroke::NONE })
-                    .rounding(Rounding::same(7.0))
+                    .corner_radius(CornerRadius::from(7.0))
                     .min_size(Vec2::new(54.0, 26.0));
                     if ui.add(btn).on_hover_cursor(CursorIcon::PointingHand).clicked() {
                         *value = *opt;
@@ -1860,7 +1861,7 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Desktop Icon Manager",
         native_options,
-        Box::new(|cc| Box::new(IconManagerApp::new(cc))),
+        Box::new(|cc| Ok(Box::new(IconManagerApp::new(cc)))),
     )
 }
 
